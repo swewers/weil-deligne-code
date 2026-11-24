@@ -7,8 +7,7 @@ representation of the first cohomology of a smooth projective curve from
 supplied semistable-reduction data or an admissible cover equation.
 
 For mathematical definitions, conventions and algorithms, see the
-[documentation](docs/index.rst) and the
-[accompanying article](https://github.com/swewers/Weil-Deligne/blob/paper_revision/Paper/main.tex).
+[documentation](#documentation-and-tests) and the accompanying article.
 
 ## License
 
@@ -31,7 +30,7 @@ sage -pip install -e '.[notebooks,docs]'
 ```
 
 The article is maintained separately; its source is not needed to install
-or run this package. See the [references](docs/references.rst) for the
+or run this package. See the documentation's bibliography for the
 accompanying manuscript and mathematical sources.
 
 ## Requirements and scope
@@ -212,8 +211,11 @@ irreducibility; that relies on Hecke's factorization algorithm.
 ## Documentation and tests
 
 Mathematical explanations and API documentation live in the Python docstrings.
-The [Sphinx contents](docs/index.rst) follow the package modules.
-From the repository root:
+To build the HTML documentation, run `make -C docs check` from the
+repository root, then open `docs/_build/html/index.html` in a browser.
+The documentation follows the package modules and includes a bibliography.
+
+Documentation and test commands, run from the repository root:
 
 ```sh
 make -C docs check
