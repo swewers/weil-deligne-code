@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wd-representations-of-curves"
+version = "0.0.0"
+description = "SageMath computations of Weil–Deligne representations of curves"
+requires-python = ">=3.10"
+license = {text = "GPL-2.0-or-later"}
+
+[project.optional-dependencies]
+docs = ["sphinx>=7,<10", "sphinx-rtd-theme>=3,<4"]
+notebooks = ["jupyterlab>=4,<5", "nbconvert>=7,<8"]
+
+[tool.setuptools]
+license-files = ["LICENSE"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["wd_representations_of_curves*"]
+
+[tool.setuptools.package-data]
+"wd_representations_of_curves.backends" = ["*.jl"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Expensive exact regressions remain opt-in: sage -python -m pytest -m slow
+addopts = "-m 'not slow'"
+markers = [
+    "slow: computationally expensive exact regression, run with -m slow",
+]

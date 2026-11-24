@@ -1,0 +1,13 @@
+/* Autodoc entries can occur outside the sections targeted by the theme. */
+.rst-content dl.py ul > li {
+    list-style-type: disc;
+    margin-left: 24px;
+}
+
+.rst-content dl.py ul ul > li {
+    list-style-type: circle;
+}
+
+.rst-content dl.py ul ul ul > li {
+    list-style-type: square;
+}
