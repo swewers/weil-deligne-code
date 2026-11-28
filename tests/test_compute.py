@@ -21,6 +21,7 @@ Run from code/; tests using the local oracle explicitly require Magma::
 
 import shutil
 from copy import copy
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -217,6 +218,70 @@ def prepared_line():
     F = FunctionField(QQ, 'seed_z')
     v = F.valuation(GaussValuation(F._ring, QQ.valuation(5)))
     return _seed(F, [v], [], IdentityOracle())
+
+
+def test_report_max_prepared_reduction_accepts_callable_maps(prepared_line):
+    # Isolate the handoff contract without a Galois backend or tower algebra.
+    # residue_function_field also returns such composed plain callables.
+    d = dict(prepared_line)
+    C = copy(d['components'][0])
+    C._restrictions = dict(C._restrictions)
+    i, forward, inverse = C._restrictions[d['F']]
+    C._restrictions[d['F']] = (
+        i, lambda z: forward(z), lambda z: inverse(z))
+    d['components'] = (C,)
+    WD, data = _compute_seed(d, prepared_reduction=d)
+    assert WD.dimension() == 0
+    assert data['prepared_reduction_reused']
+    assert data['verification'] == 'full'
+
+
+@pytest.mark.parametrize('round_trip', [False, True])
+def test_report_max_callable_maps_still_check_generators(prepared_line,
+                                                        round_trip):
+    d = dict(prepared_line)
+    C = copy(d['components'][0])
+    C._restrictions = dict(C._restrictions)
+    i, forward, inverse = C._restrictions[d['F']]
+    sigma = i.domain().hom(-i.domain().gen())
+    # With both maps changed, the round trip works, but lift--embed--reduce
+    # must still detect the unchanged (now incompatible) embedding i.
+    backward = ((lambda z: inverse(sigma(z))) if round_trip
+                else (lambda z: inverse(z)))
+    C._restrictions[d['F']] = i, lambda z: sigma(forward(z)), backward
+    d['components'] = (C,)
+    with pytest.raises(ValueError, match='incompatible residue maps'):
+        _compute_seed(d, prepared_reduction=d)
+
+
+@pytest.mark.parametrize('kind', [
+    'other_parent', 'noncallable', 'domain_only', 'wrong_domain',
+    'wrong_codomain', 'not_a_map',
+])
+def test_prepared_reduction_rejects_invalid_coordinate_maps(prepared_line,
+                                                           kind):
+    d = dict(prepared_line)
+    C = copy(d['components'][0])
+    C._restrictions = dict(C._restrictions)
+    i, forward, inverse = C._restrictions[d['F']]
+    raw = C.valuation_extension().restriction(d['F']).residue_field()
+    if kind == 'other_parent':
+        mapping = QQ
+    elif kind == 'noncallable':
+        mapping = SimpleNamespace(domain=lambda: raw,
+                                  codomain=lambda: i.domain())
+    elif kind == 'not_a_map':
+        mapping = 42
+    else:
+        mapping = lambda z: forward(z)
+        mapping.domain = lambda: QQ if kind == 'wrong_domain' else raw
+        if kind != 'domain_only':
+            mapping.codomain = (lambda: QQ if kind == 'wrong_codomain'
+                                else i.domain())
+    C._restrictions[d['F']] = i, mapping, inverse
+    d['components'] = (C,)
+    with pytest.raises(ValueError, match='incompatible residue maps'):
+        _compute_seed(d, prepared_reduction=d)
 
 
 @pytest.mark.parametrize('change,match', [

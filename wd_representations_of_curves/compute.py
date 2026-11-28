@@ -97,6 +97,7 @@ from collections.abc import Mapping
 
 from sage.categories.function_fields import FunctionFields
 from sage.categories.number_fields import NumberFields
+from sage.structure.parent import Parent
 
 from .local_fields import FixedFieldResult, _check_constant_valuation
 from .reduction import (
@@ -200,6 +201,12 @@ def weil_deligne_representation(base, F, valuations, branches, galois_data, *,
     An optional prepared reduction seeds only its matching exact subgroup
     key. Check its retained inputs, field/place, restriction evidence and
     actual embeddings without repeating normalization or branch lifting.
+    Retained residue coordinate maps may be plain callables, as returned by
+    :func:`~.residue_fields.residue_function_field`. Check their parents
+    when declared, and check round trips and lift--embed--reduce on the
+    generators in every case. These checks assume the retained maps come
+    from the construction; they do not certify arbitrary callables as
+    field homomorphisms.
     These consistency checks retain the original construction's completeness
     contract; they do not certify an arbitrary caller-selected subcollection
     or establish the geometric hypotheses anew. Incompatible data raises
@@ -424,9 +431,12 @@ def _same_branch(a, b):
 
 
 def _has_map_parents(mapping, domain, codomain):
-    """Read a retained map's parents, including a field used as identity."""
-    if mapping is domain and domain is codomain:
-        return True
-    return (callable(getattr(mapping, 'domain', None))
+    """Check declared map parents, including a field used as identity."""
+    if isinstance(mapping, Parent):
+        return mapping is domain is codomain
+    if not hasattr(mapping, 'domain') and not hasattr(mapping, 'codomain'):
+        return callable(mapping)
+    return (callable(mapping)
+            and callable(getattr(mapping, 'domain', None))
             and callable(getattr(mapping, 'codomain', None))
             and mapping.domain() is domain and mapping.codomain() is codomain)
