@@ -24,7 +24,7 @@ Run from code/::
 import pytest
 from sage.all import (
     AlternatingGroup, CyclicPermutationGroup, PolynomialRing, QQ, QQbar,
-    SymmetricGroup, VectorSpace, infinity, matrix,
+    SymmetricGroup, VectorSpace, infinity, lcm, matrix,
 )
 
 from wd_representations_of_curves.artin_rep import ArtinRepresentation
@@ -62,6 +62,42 @@ def test_public_permutation_character_and_generator_queries():
             c2, lambda J: 1 if J.order() == 1 else 2)
     with pytest.raises(ValueError, match='nonnegative'):
         permutation_character_from_orbit_counts(c, lambda J: -1)
+
+
+def test_report_max_period_two_graph_with_large_inertia_multiplicities():
+    # Two fixed vertices and 15 parallel edges labelled by Z/5 x Z/3.
+    # This tests the report's EXPECTED action, not the reduction of its curve.
+    I = CyclicPermutationGroup(4)
+    context = GaloisContext(object(), I, I, I.one())
+    exponents = {I.gen()**a: a for a in range(4)}
+    labels = [(a, b) for a in range(5) for b in range(3)]
+    index = {label: i for i, label in enumerate(labels)}
+
+    def inertia_edge(h, e):
+        a, b = labels[e]
+        return index[(2**exponents[h]*a % 5, b)], 1
+
+    def frobenius_edge(e):
+        a, b = labels[e]
+        return index[(a, -b % 3)], 1
+
+    graph = GraphReduction(context, 2, [(0, 1)]*15,
+                           lambda h, v: v, inertia_edge,
+                           frobenius_edge=frobenius_edge)
+    W = _recover_weil_and_check(graph)
+    chi = _recover_and_check(graph)
+    assert W.dimension() == 14
+    assert sorted(N for rho, m, N in inertia_types(context, chi)) == [3, 3, 3, 5]
+    assert {r for r, h in graph.frobenius_requests} == {1, 2}
+    assert len(graph.frobenius_requests) == 8
+    # Newton reconstruction still needs five power sums, but the geometric
+    # trace oracle supplies them from eight queries instead of twenty.
+    for h in I:
+        for r in range(1, 8):
+            expected = ((5 if h == I.one() else 1)
+                        * (3 if r % 2 == 0 else 1)-1)
+            assert _weil_trace(W, context, r, h) == expected
+            assert graph.cohomology_trace(h, r) == expected
 
 
 def test_tree_with_nonsplit_components_and_branches():
@@ -312,7 +348,7 @@ def test_frobenius_beyond_finite_quotient_and_repeated_roots():
         context, 1, [(0, 0)] * 6, lambda h, v: v, lambda h, e: (e, 1),
         lambda v: v, lambda e: (3 * (e // 3) + (e + 1) % 3, 1))
     W = _recover_weil_and_check(graph)
-    assert [r for r, h in graph.frobenius_requests] == [1, 2, 3, 4, 5, 6]
+    assert [r for r, h in graph.frobenius_requests] == [1, 2, 3]
     T = PolynomialRing(QQbar, 'T').gen()
     polynomial = T.parent().one()
     for rho, psi in W.summands():
@@ -334,28 +370,31 @@ def test_full_orbit_types_and_finite_quotient_comparison(alternate_roots):
     root_choice = (lambda beta, m: beta.nth_root(m) * QQbar.zeta(m)) \
         if alternate_roots else None
     W = _recover_weil_and_check(graph, root_choice=root_choice)
-    assert {r for r, h in graph.frobenius_requests} == {1, 2, 4}
-    assert len(graph.frobenius_requests) == 9  # Bound 12; degree 2 is reused.
+    assert {r for r, h in graph.frobenius_requests} == {1, 2}
+    assert len(graph.frobenius_requests) == 6
     # Independently, two natural permutation characters of S3 give this W0.
     finite = ArtinRepresentation(context, character_values=[6, 2, 0])
     assert all(_weil_trace(W, context, r, h) == finite.character()(phi**r * G(h))
                for r in range(7) for h in I)
 
 
-def test_full_nonsplit_finite_quotient():
+@pytest.mark.parametrize('copies', [1, 2])
+def test_full_nonsplit_finite_quotient(copies):
     G = CyclicPermutationGroup(4)
     phi = G.gen()
     I = G.subgroup([phi**2])
     context = GaloisContext(object(), G, I, phi)
     powers = {phi**a: a for a in range(4)}
     graph = GraphReduction(
-        context, 1, [(0, 0)] * 4, lambda h, v: v,
-        lambda h, e: ((e + powers[G(h)]) % 4, 1),
-        lambda v: v, lambda e: ((e + 1) % 4, 1))
+        context, 1, [(0, 0)] * (4*copies), lambda h, v: v,
+        lambda h, e: (4*(e//4) + (e + powers[G(h)]) % 4, 1),
+        lambda v: v, lambda e: (4*(e//4) + (e + 1) % 4, 1))
     W = _recover_weil_and_check(graph)
-    assert W.dimension() == 4
-    assert _weil_trace(W, context, 2, I(phi**2)) == 4
+    assert W.dimension() == 4*copies
+    assert _weil_trace(W, context, 2, I(phi**2)) == 4*copies
     assert _weil_trace(W, context, 2, I.one()) == 0
+    assert {r for r, h in graph.frobenius_requests} == {1, 2}
+    assert len(graph.frobenius_requests) == 4
 
 
 def test_same_weighted_quotient_different_mixed_frobenius_traces():
@@ -424,7 +463,7 @@ def test_infinite_image_reconstruction_rejected():
     # The cardinalities and sampled traces are individually possible, but
     # p1=2, p2=-1 give T^2-2T+5/2, whose roots are not roots of unity.
     data = {1: ([2], [1, 2]), 2: ([1, 1], [3])}
-    with pytest.raises(ValueError, match='finite-order unramified twists'):
+    with pytest.raises(ValueError, match='graph splitting bound'):
         weight_zero_representation(
             context, lambda J: ([1, 1], [1, 1, 1]), lambda r, h: data[r],
             invariant_orientation=True)
@@ -508,12 +547,15 @@ class GraphReduction:
         def edge_frob(e):
             return self.frobenius_edge(e)[0]
 
-        return (
+        degrees = (
             _orbit_degrees(J, self.vertices, self.inertia_vertex,
                            lambda v: frob_L(v, self.inertia_vertex,
                                             self.frobenius_vertex)),
             _orbit_degrees(J, range(len(self.edges)), edge_action,
                            lambda e: frob_L(e, edge_action, edge_frob)))
+        if J.order() == 1:
+            self.splitting_degree = lcm(degrees[0] + degrees[1])
+        return degrees
 
     def frobenius_data(self, r, h):
         """Return degrees over the synthetic field fixed by <phi^r h>."""
@@ -609,11 +651,19 @@ def _recover_weil_and_check(graph, root_choice=None):
     W = weight_zero_representation(context, graph, graph.frobenius_data,
                                    invariant_orientation=graph.invariant_orientation,
                                    root_choice=root_choice)
-    expected = {(d * m, h) for rho, m, N in types
-                for d in range(1, N + 1) for h in I}
-    assert set(graph.frobenius_requests) == expected
-    assert len(graph.frobenius_requests) == len(expected)
-    assert len(expected) <= I.order() * sum(N for rho, m, N in types)
+    d = graph.splitting_degree * (context.group().order() // I.order())
+    Q = context.finite_quotient(d)
+    phi = context.frobenius()
+    # Independently compare elements in the actual fibre-product group,
+    # rather than duplicating the representative formula being tested.
+    expected = {Q.element(phi**(a*m) * context.group()(h), a*m)
+                for rho, m, N in types for a in range(1, N+1) for h in I}
+    actual = [Q.element(phi**r * context.group()(h), r)
+              for r, h in graph.frobenius_requests]
+    assert set(actual) == expected
+    assert len(actual) == len(expected)
+    assert all(1 <= r <= d for r, h in graph.frobenius_requests)
+    assert len(actual) <= I.order() * min(d, sum(N for rho, m, N in types))
     assert W.base_field() is context.base_field()
     assert all(rho.context() is context for rho, psi in W.summands())
     assert all(psi.frobenius_value().multiplicative_order() != infinity

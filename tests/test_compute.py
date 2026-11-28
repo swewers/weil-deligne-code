@@ -20,6 +20,7 @@ Run from code/; tests using the local oracle explicitly require Magma::
 """
 
 import shutil
+import logging
 from copy import copy
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -234,6 +235,21 @@ def test_report_max_prepared_reduction_accepts_callable_maps(prepared_line):
     assert WD.dimension() == 0
     assert data['prepared_reduction_reused']
     assert data['verification'] == 'full'
+
+
+def test_query_logging_reports_prepared_and_cached_reductions(prepared_line,
+                                                            caplog):
+    with caplog.at_level(logging.INFO, logger='wd_representations_of_curves'):
+        WD, data = _compute_seed(prepared_line,
+                                 prepared_reduction=prepared_line)
+    assert WD.dimension() == 0
+    assert len(data['queries']) == 2
+    assert 'query 1: index=1 residue_degree=1 reuse=prepared' in caplog.text
+    assert 'query 2: index=1 residue_degree=1 reuse=cached' in caplog.text
+    assert 'reduction degrees' in caplog.text
+    assert 'constants and genera' in caplog.text
+    assert 'graph splitting degree over L=1; quotient degree=1' in caplog.text
+    assert 'weight zero reconstructed from 0 Frobenius queries' in caplog.text
 
 
 @pytest.mark.parametrize('round_trip', [False, True])
