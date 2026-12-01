@@ -51,6 +51,20 @@ Then `H\cap I=1`, `f(M/K)=r`, and `g` acts as arithmetic Frobenius over
 counts give `\operatorname{Tr}(g|W_0)` directly. These fields may lie
 outside `L`; their construction is explained in Section 3.4.
 
+The degrees over `\mathbb F_L` also bound the finite quotient needed
+for this action. Let `s` be the least common multiple of the component
+constant-field degrees and outgoing branch residue degrees over
+`\mathbb F_L`, and put `d=f(L/K)s`. Then
+`\mathrm{Frob}_L^s` fixes every vertex and outgoing branch, so `W_0`
+factors through `G_d=\bar G\times_{\mathbb Z/f(L/K)}\mathbb Z/d`.
+The trace at `\phi^r h` can therefore be obtained from the trace at
+`\phi^{r_0}h_0`, where `1\leq r_0\leq d`, `r_0\equiv r\pmod d`
+and `h_0=\bar\phi^{r-r_0}h`. The inertia correction is essential.
+This bounds the number of positive-degree arithmetic queries by `|I|d`
+without constructing the unramified extension or its Galois group.
+This is the optimization proposed in [Schwegele2026]_, Section 6; the
+argument below derives it from the manuscript's graph-action conventions.
+
 IMPLEMENTATION:
 
 ``weight_zero_inertia_character`` uses a callable which
@@ -62,8 +76,10 @@ or auxiliary splitting extension. It returns an exact Sage character on
 
 ``weight_zero_representation`` uses a second callable,
 supplying degree lists for `(r,h)`. The common reconstruction selects the
-required queries and
-performs the shared inversion and Newton reconstruction. The output is
+required traces and performs the shared inversion and Newton
+reconstruction. Equal representatives `(r_0,h_0)` share one arithmetic
+query. The original trace degrees are retained in Newton reconstruction;
+only the geometric trace oracle uses the finite graph action. The output is
 a Weil sum of Artin characters with finite-order unramified twists; no
 larger finite quotient is constructed. The degrees are checked against
 the geometric vertex and edge counts already obtained over `L`.
@@ -113,10 +129,14 @@ The positive-degree data are the cycle lengths on the three edges::
     2
 """
 
-from sage.all import ZZ, divisors, euler_phi, gcd, infinity, moebius
+import logging
+
+from sage.all import ZZ, divisors, euler_phi, gcd, infinity, lcm, moebius
 
 from .artin_rep import _integer
 from .weil_rep import inertia_types, reconstruct_weil_representation
+
+_logger = logging.getLogger(__name__)
 
 
 # -----------------------------------------------------------------------------
@@ -141,8 +161,10 @@ def weight_zero_representation(context, inertia_reduction_data,
       ``(component_degrees, branch_degrees)``, with the same meaning and
       exactness requirements as for inertia queries, now measured over `\mathbb
       F_M`.
-      Here `f(M/K)=r`; `r` must not be reduced modulo the order of the
-      finite Frobenius image. Missing data may raise ``KeyError``.
+      Here `f(M/K)=r`: the callable must interpret its supplied degree
+      literally. This function selects equivalent graph-action
+      representatives before calling it, as explained below; the callable
+      must not reduce degrees itself. Missing data may raise ``KeyError``.
     - ``invariant_orientation`` -- required boolean assertion, equal to
       ``True``.
     - ``root_choice`` -- root-selection callable (default ``None``) passed to
@@ -168,67 +190,103 @@ def weight_zero_representation(context, inertia_reduction_data,
     ALGORITHM:
 
     Use cyclic subgroup averaging to recover `W_0|_I`, retaining the geometric
-    cardinalities
-    `|V|,|E|` from its query for `J=1`. Pass this character to the common
-    reconstruction and
-    supply its trace oracle by counting degree-one branches minus
-    degree-one components, plus one (Lemma ``lem:graph_character`` and
-    Proposition ``prop:compute_Weil_representations`` in Section 3.4).
-    Each requested `(r,h)` occurs once, with `r=dm_i`, `1\leq d\leq N_i`;
-    hence there are at most `|I|\sum_i N_i` positive-degree queries.
-    The zero representation requires none.
+    cardinalities `|V|,|E|` and both degree lists from its query for `J=1`,
+    that is, the reduction over `L`. Let `s` be the least common multiple
+    of these degrees and `d=f(L/K)s`. Pass the inertia character to the
+    common reconstruction. For each requested trace at `\phi^r h`, use
+    :meth:`~.galois_data.GaloisContext.frobenius_representative` to find
+    `(r_0,h_0)` in `G_d`, and query the arithmetic data at this pair once.
+    Count degree-one branches minus degree-one components, plus one.
+    Thus at most `|I|\min(d,\sum_i N_i)` arithmetic queries are made;
+    the zero representation requires none. The shared inversion and Newton
+    identities still use the original exponents `r=am_i`, `1\leq a\leq N_i`.
 
     Reject invalid degrees, changing geometric vertex or edge counts,
-    and inconsistent traces by the common reconstruction. Finally check exactly
-    that
-    all unramified values are roots of unity, ensuring finite image.
+    and cycle lengths not dividing the order of the query element in `G_d`.
+    Its order is the least common multiple of the orders of its two
+    coordinates. Reject inconsistent traces by the common reconstruction.
+    Finally check exactly that all unramified values are roots of unity,
+    ensuring finite image.
     These checks do not certify a geometric realization or the values of
     an arbitrary oracle at unqueried pairs. No actual fields or reductions
-    are computed, and no cross-field cache or isomorphism test is used.
+    are computed here. Reuse concerns traces of the finite graph action,
+    not an identification of the distinct auxiliary fields. The logger
+    ``wd_representations_of_curves.weight_zero`` reports `s`, `d` and
+    the number of arithmetic queries at level ``INFO``.
 
     EXAMPLES:
 
-    Arithmetic Frobenius interchanges two loops at one vertex. The
-    inertia character is trivial of dimension two, while Frobenius has
-    eigenvalues `1,-1`::
+    Arithmetic Frobenius interchanges two pairs of loops at one vertex.
+    The inertia character is trivial of dimension four, while Frobenius
+    has eigenvalues `1,1,-1,-1`. Four Newton power sums are recovered
+    from just two calls to the geometric trace oracle::
 
         sage: from wd_representations_of_curves.galois_data import GaloisContext
         sage: from wd_representations_of_curves.weight_zero import (
         ....:     weight_zero_representation)
         sage: G = CyclicPermutationGroup(1)
         sage: context = GaloisContext(object(), G, G, G.one())
+        sage: requests = []
         sage: def frobenius_data(r, h):
-        ....:     return ([1], [2] if r % 2 else [1, 1])
+        ....:     requests.append(r)
+        ....:     return ([1], [2, 2] if r % 2 else [1, 1, 1, 1])
         sage: W = weight_zero_representation(
-        ....:     context, lambda J: ([1], [2]), frobenius_data,
+        ....:     context, lambda J: ([1], [2, 2]), frobenius_data,
         ....:     invariant_orientation=True)
         sage: W.dimension()
-        2
+        4
         sage: [sum(psi.value(r) for rho, psi in W.summands()) for r in [1,2,3]]
-        [0, 2, 0]
+        [0, 4, 0]
+        sage: requests
+        [1, 2]
 
-    MATHEMATICAL JUSTIFICATION AND PROOF STATUS:
+    MATHEMATICAL JUSTIFICATION:
 
     [BDWZ2026]_, Lemmas 3.17--3.19 (``lem:graph_character``,
     ``lem:orbit_count``, ``lem:branch_orbits``), identify orbit counts
     and give the graph character. Proposition 3.16 uses them in the
     common reconstruction. Connectedness, the full invariant orientation,
     and the correctness of the reduction data remain supplied hypotheses.
+
+    For `J=1`, the two lists give the cycle lengths of arithmetic
+    `\mathrm{Frob}_L` on `V` and `E=B^+`. Hence its `s`-th power
+    fixes both sets pointwise. The full invariant orientation makes
+    `0\to\mathbb C\to\mathbb C^V\to\mathbb C^E\to W_0\to0`
+    equivariant, so `\mathrm{Frob}_L^s` acts trivially on `W_0`.
+    The unramified extension `L'/L` of degree `s` is Galois over `K`,
+    and its Galois group is `G_d` with `d=f(L/K)s`. The representative
+    formula preserves both coordinates in that fibre product, and thus
+    the trace. This is the finite-field splitting observation of
+    [BDWZ2026]_, Remark 3.23 (``rem:auxiliary_fields``), applied to the
+    graph character. It is not an additional semistability hypothesis.
+    The same argument does not apply to `W_1`: making components defined
+    over a finite field does not trivialize Frobenius on their cohomology.
     """
     geometric_counts = None
+    quotient_degree = None
 
     def inertia_data(J):
-        nonlocal geometric_counts
+        nonlocal geometric_counts, quotient_degree
         components, branches = (tuple(degrees)
                                 for degrees in inertia_reduction_data(J))
         if J.order() == 1:
             geometric_counts = (_sum_degrees(components), _sum_degrees(branches))
+            s = lcm(components + branches)
+            f = context.group().order() // context.inertia_subgroup().order()
+            quotient_degree = f*s
+            _logger.info('graph splitting degree over L=%s; quotient degree=%s',
+                         s, quotient_degree)
         return components, branches
 
     character = weight_zero_inertia_character(
         context, inertia_data, invariant_orientation=invariant_orientation)
 
+    traces = {}
+
     def trace(r, h):
+        r, h = context.frobenius_representative(r, h, quotient_degree)
+        if (r, h) in traces:
+            return traces[r, h]
         try:
             components, branches = (tuple(degrees)
                                     for degrees in frobenius_reduction_data(r, h))
@@ -241,13 +299,22 @@ def weight_zero_representation(context, inertia_reduction_data,
             raise ValueError(
                 f"inconsistent geometric counts at degree {r}, inertia {h}"
             )
-        return ZZ(branches.count(1) - components.count(1) + 1)
+        g = context.frobenius()**r * context.group()(h)
+        order = lcm(g.order(), quotient_degree // gcd(quotient_degree, r))
+        if any(order % degree for degree in components + branches):
+            raise ValueError(
+                'Frobenius degrees are incompatible with the graph splitting '
+                f'bound at degree {r}, inertia {h}')
+        traces[r, h] = ZZ(branches.count(1) - components.count(1) + 1)
+        return traces[r, h]
 
     result = reconstruct_weil_representation(
         context, character, trace, root_choice=root_choice)
     if any(psi.frobenius_value().multiplicative_order() == infinity
            for rho, psi in result.summands()):
         raise ValueError("graph traces must give finite-order unramified twists")
+    _logger.info('weight zero reconstructed from %s Frobenius queries',
+                 len(traces))
     return result
 
 

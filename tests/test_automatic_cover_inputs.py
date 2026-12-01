@@ -11,6 +11,9 @@ from wd_representations_of_curves.automatic_covers import (
     weil_deligne_from_admissible_cover, prepare_resolved_admissible_cover,
 )
 from wd_representations_of_curves import compute
+from wd_representations_of_curves.backends.magma import (
+    factor_residual_polynomial,
+)
 
 
 @pytest.mark.parametrize('n', [True, 2.0, QQ(3)/2, '3'])
@@ -83,6 +86,25 @@ def test_invalid_verification_rejected_before_preparation():
     with pytest.raises(ValueError, match='verification'):
         weil_deligne_from_admissible_cover(
             QQ.valuation(5), y*y-X.gen(), verification='automatic')
+
+
+@pytest.mark.skipif(not shutil.which('magma'), reason='requires Magma')
+def test_report_max_quartic_residue_tower_handoff():
+    # The report's small genus-one example, not its genus-14 computation.
+    X = FunctionField(QQ, 'report_max_quartic_x')
+    x = X.gen()
+    y = PolynomialRing(X, 'y').gen()
+    try:
+        WD, data = weil_deligne_from_admissible_cover(
+            QQ.valuation(5), (y*y-2)**2-x*(x-5), precision=60,
+            verification='full', fallback=factor_residual_polynomial)
+    except RuntimeError as error:
+        if 'Magma is unavailable' in str(error):
+            pytest.skip(str(error))
+        raise
+    assert WD.dimension() == 2
+    assert data['verification'] == 'full'
+    assert data['prepared_reduction_reused']
 
 
 @pytest.mark.skipif(not shutil.which('magma'), reason='requires Magma')

@@ -27,6 +27,60 @@ from wd_representations_of_curves.galois_data import (
 # -----------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize('case', ['nonsplit', 'nonabelian', 'unramified'])
+def test_frobenius_representatives_in_finite_quotients(case):
+    if case == 'nonsplit':
+        G = CyclicPermutationGroup(4)
+        phi = G.gen()
+        I = G.subgroup([phi**2])
+    elif case == 'nonabelian':
+        G = SymmetricGroup(3)
+        I, phi = G, G('(1,2,3)')
+    else:
+        G = CyclicPermutationGroup(3)
+        I, phi = G.subgroup([]), G.gen()
+    c = GaloisContext(object(), G, I, phi)
+    f = G.order() // I.order()
+    for d in [f, 2*f, 3*f]:
+        Q = c.finite_quotient(d)
+        for r in range(1, 3*d+1):
+            for h in I:
+                r_0, h_0 = c.frobenius_representative(r, h, d)
+                assert 1 <= r_0 <= d and h_0 in I
+                assert Q.element(phi**r * G(h), r) == Q.element(
+                    phi**r_0 * G(h_0), r_0)
+                assert c.frobenius_representative(r_0, h_0, d) == (r_0, h_0)
+
+
+def test_frobenius_representative_requires_inertia_correction():
+    G = CyclicPermutationGroup(4)
+    I = G.subgroup([G.gen()**2])
+    c = GaloisContext(object(), G, I, G.gen())
+    assert c.frobenius_representative(3, I.one(), 2) == (1, I.gen())
+    assert c.frobenius_representative(4, I.one(), 2) == (2, I.gen())
+    # Equal quotient elements do not imply equality of the auxiliary fields.
+    assert c.frobenius_subgroup(3, I.one()).index() == 6
+    assert c.frobenius_subgroup(1, I.gen()).index() == 2
+
+
+@pytest.mark.parametrize('r,d', [(0, 2), (-1, 2), (QQ(1)/2, 2),
+                              (1.0, 2), (1, 0), (1, -2), (1, 3), (1, 2.0)])
+def test_frobenius_representative_rejects_invalid_degrees(r, d):
+    G = CyclicPermutationGroup(4)
+    I = G.subgroup([G.gen()**2])
+    c = GaloisContext(object(), G, I, G.gen())
+    with pytest.raises(ValueError):
+        c.frobenius_representative(r, I.one(), d)
+
+
+def test_frobenius_representative_rejects_element_outside_inertia():
+    G = CyclicPermutationGroup(4)
+    I = G.subgroup([G.gen()**2])
+    c = GaloisContext(object(), G, I, G.gen())
+    with pytest.raises(ValueError, match='inertia'):
+        c.frobenius_representative(1, G.gen(), 2)
+
+
 @pytest.mark.parametrize('d', [2, 4, 6])
 def test_nonsplit_c4_quotient_is_fibre_product(d):
     G = CyclicPermutationGroup(4)

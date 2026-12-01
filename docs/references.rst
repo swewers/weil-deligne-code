@@ -2,6 +2,18 @@ References
 ==========
 
 
+.. [Schwegele2026] M. Schwegele,
+   *weil-deligne-code on a genus-14 curve at p = 5: results, two bugs
+   and the bottleneck*, unpublished computational report,
+   November 28, 2026, privately supplied (PDF not retained in the repository).
+   The curve and numerical expectations are in Sections 1--3;
+   performance measurements and suggestions are in Sections 5--6.
+   The report describes the precise action on its graph labels as an
+   expectation, not an established geometric result.
+   The equation, expected character, benchmark results, bug reproductions
+   and outstanding proposals are retained in ``examples/schwegele.py``;
+   ``tests/test_schwegele.py`` contains the complete slow regression.
+
 .. [BDWZ2026] I. I. Bouw, G. Bruno, S. Wewers, and X. Zhang,
    *Weil--Deligne representations of curves via semistable reduction*,
    developing manuscript (2026).

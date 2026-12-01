@@ -54,6 +54,21 @@ Full fixed-field verification is the default. Explicit candidate mode
 keeps the subgroup attribution conditional; it does not affect the
 exactness of arithmetic over the returned field models.
 
+The logger ``wd_representations_of_curves.compute`` emits ``INFO``
+messages for each arithmetic query: subgroup index, residue degree,
+reuse of a prepared or previously queried reduction, and elapsed wall
+seconds for fixed-field construction, component normalization, branch
+lifting, constant degrees, genera and point counts. Logging is silent
+unless enabled by the application. For example, before a computation::
+
+    sage: import logging
+    sage: logger = logging.getLogger('wd_representations_of_curves')
+
+Configure a handler and set this logger's level to ``logging.INFO`` to
+observe both the coordinator and the weight-zero quotient bound. Times
+measure the current call, so retained Sage data may make a repeated
+operation cheaper. Logging performs no additional arithmetic queries.
+
 EXAMPLES::
 
     sage: from wd_representations_of_curves.compute import (
@@ -94,9 +109,12 @@ polynomial is `T^2-T+5`; arithmetic Frobenius has characteristic polynomial
 """
 
 from collections.abc import Mapping
+import logging
+from time import perf_counter
 
 from sage.categories.function_fields import FunctionFields
 from sage.categories.number_fields import NumberFields
+from sage.structure.parent import Parent
 
 from .local_fields import FixedFieldResult, _check_constant_valuation
 from .reduction import (
@@ -108,6 +126,8 @@ from .residue_fields import ComponentResidueField
 from .weil_deligne_rep import WeilDeligneRepresentation
 from .weight_one import weight_one_representation
 from .weight_zero import weight_zero_representation
+
+_logger = logging.getLogger(__name__)
 
 
 # -----------------------------------------------------------------------------
@@ -191,6 +211,11 @@ def weil_deligne_representation(base, F, valuations, branches, galois_data, *,
     ``context.frobenius_subgroup(r,h)``. Retain the full positive degree
     `r`, checking `|k_M|=q^r`, where `q=|k_K|`, and count points at degree
     one over `k_M`.
+    Weight zero first replaces trace arguments by equivalent elements of
+    the finite graph-action quotient, as documented in
+    :func:`~.weight_zero.weight_zero_representation`. This changes which
+    fields are queried, not the residue-degree convention for a query.
+    Weight one continues to use the full reconstruction degrees.
     Repeated presentations of the same subgroup in the same quotient
     reuse the identical field, components and branches. Keys record the
     quotient modulus and its exact `(finite image, degree)` pairs in
@@ -200,6 +225,12 @@ def weil_deligne_representation(base, F, valuations, branches, galois_data, *,
     An optional prepared reduction seeds only its matching exact subgroup
     key. Check its retained inputs, field/place, restriction evidence and
     actual embeddings without repeating normalization or branch lifting.
+    Retained residue coordinate maps may be plain callables, as returned by
+    :func:`~.residue_fields.residue_function_field`. Check their parents
+    when declared, and check round trips and lift--embed--reduce on the
+    generators in every case. These checks assume the retained maps come
+    from the construction; they do not certify arbitrary callables as
+    field homomorphisms.
     These consistency checks retain the original construction's completeness
     contract; they do not certify an arbitrary caller-selected subcollection
     or establish the geometric hypotheses anew. Incompatible data raises
@@ -359,23 +390,48 @@ def weil_deligne_representation(base, F, valuations, branches, galois_data, *,
     def reduction(H):
         nonlocal prepared_reused
         key = _reduction_key(H)
+        query = len(queries) + 1
+        reuse = ('cached' if key in reductions else
+                 'prepared' if key == prepared_key else 'new')
+        _logger.info('query %s: index=%s residue_degree=%s reuse=%s',
+                     query, H.index(), H.residue_degree(), reuse)
         if key not in reductions:
             if key == prepared_key:
                 reductions[key] = prepared
                 prepared_reused = True
             else:
+                start = perf_counter()
                 M = galois_data.fixed_field(H, verification=verification)
                 if verification == 'full' and not M.is_certified():
                     raise ArithmeticError('the oracle returned an uncertified field')
+                _logger.info('query %s: fixed field %.3fs',
+                             query, perf_counter()-start)
+                start = perf_counter()
                 cs = base_change_components(valuations, M, fallback=fallback)
+                _logger.info('query %s: components %.3fs (%s components)',
+                             query, perf_counter()-start, len(cs))
+                start = perf_counter()
                 bs = lift_outgoing_branches(branches, cs)
+                _logger.info('query %s: branches %.3fs (%s branches)',
+                             query, perf_counter()-start, len(bs))
                 reductions[key] = M, cs, bs
         M, cs, bs = reductions[key]
         queries.append((H, M))
         return cs, bs
 
+    def graph_degrees(cs, bs):
+        start = perf_counter()
+        degrees = reduction_degrees(cs, bs)
+        _logger.info('query %s: reduction degrees %.3fs',
+                     len(queries), perf_counter()-start)
+        return degrees
+
     def genera(cs):
-        return [(C.field_of_constants_degree(), C.genus()) for C in cs]
+        start = perf_counter()
+        result = [(C.field_of_constants_degree(), C.genus()) for C in cs]
+        _logger.info('query %s: constants and genera %.3fs',
+                     len(queries), perf_counter()-start)
+        return result
 
     def frobenius_reduction(r, h):
         cs, bs = reduction(context.frobenius_subgroup(r, h))
@@ -385,12 +441,17 @@ def weil_deligne_representation(base, F, valuations, branches, galois_data, *,
 
     def frobenius_one(r, h):
         cs, _ = frobenius_reduction(r, h)
-        return genera(cs), normalized_fibre_counts(cs, 1)[1]
+        components = genera(cs)
+        start = perf_counter()
+        points = normalized_fibre_counts(cs, 1)[1]
+        _logger.info('query %s: point count %.3fs',
+                     len(queries), perf_counter()-start)
+        return components, points
 
     W0 = weight_zero_representation(
         context,
-        lambda J: reduction_degrees(*reduction(context.inertia_fixed_subgroup(J))),
-        lambda r, h: reduction_degrees(*frobenius_reduction(r, h)),
+        lambda J: graph_degrees(*reduction(context.inertia_fixed_subgroup(J))),
+        lambda r, h: graph_degrees(*frobenius_reduction(r, h)),
         invariant_orientation=True, root_choice=root_choice)
     W1 = weight_one_representation(
         context, q,
@@ -424,9 +485,12 @@ def _same_branch(a, b):
 
 
 def _has_map_parents(mapping, domain, codomain):
-    """Read a retained map's parents, including a field used as identity."""
-    if mapping is domain and domain is codomain:
-        return True
-    return (callable(getattr(mapping, 'domain', None))
+    """Check declared map parents, including a field used as identity."""
+    if isinstance(mapping, Parent):
+        return mapping is domain is codomain
+    if not hasattr(mapping, 'domain') and not hasattr(mapping, 'codomain'):
+        return callable(mapping)
+    return (callable(mapping)
+            and callable(getattr(mapping, 'domain', None))
             and callable(getattr(mapping, 'codomain', None))
             and mapping.domain() is domain and mapping.codomain() is codomain)

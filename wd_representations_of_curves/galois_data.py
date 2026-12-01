@@ -394,6 +394,83 @@ class GaloisContext(SageObject):
         """Return the image of arithmetic Frobenius in the finite group."""
         return self._frobenius
 
+    def frobenius_representative(self, r, h, d):
+        r"""Return a positive-degree representative of `\phi^r h` in `G_d`.
+
+        INPUT:
+
+        - ``r`` -- positive exact integer, the arithmetic Frobenius degree;
+        - ``h`` -- element of the inertia subgroup `I`;
+        - ``d`` -- positive exact integer divisible by `f=[\bar G:I]`.
+
+        OUTPUT:
+
+        A pair `(r_0,h_0)` with `1\leq r_0\leq d` and `h_0\in I`.
+        The elements `\phi^r h` and `\phi^{r_0}h_0` have the same image
+        in `G_d=\bar G\times_{\mathbb Z/f}\mathbb Z/d`.
+        No finite group or local field is constructed.
+
+        ASSUMPTIONS:
+
+        Membership in `I`, positivity and divisibility are checked. The
+        local interpretation assumes that the context describes `L/K`.
+        Replacing a trace argument requires a representation factoring
+        through `G_d`; that additional hypothesis is not checked here.
+        The corresponding open procyclic subgroups can have different
+        fixed fields. This method does not identify those fields.
+
+        ALGORITHM:
+
+        Set `r_0=1+((r-1)\bmod d)` and
+        `h_0=\bar\phi^{r-r_0}h`. In particular, a positive multiple of
+        `d` is represented by degree `d`, not degree zero.
+
+        MATHEMATICAL JUSTIFICATION:
+
+        Since `f\mid d\mid(r-r_0)`, the correcting power of
+        `\bar\phi` belongs to `I`. The finite images agree because
+        `\bar\phi^{r_0}h_0=\bar\phi^r h`, and the degrees agree
+        modulo `d`. These are exactly the two coordinates of `G_d`.
+        In the local interpretation their quotient is a power of
+        `\mathrm{Frob}_L^{d/f}`; this element topologically generates
+        the kernel of `G\to G_d`.
+        This uses the fibre-product description in
+        :class:`GaloisQuotient` and [BDWZ2026]_, Section 3.3 and
+        Remark 3.23 (``rem:auxiliary_fields``). Reducing `r` while leaving
+        `h` unchanged would generally change the finite image.
+
+        EXAMPLES::
+
+            sage: from wd_representations_of_curves.galois_data import GaloisContext
+            sage: G = CyclicPermutationGroup(4)
+            sage: I = G.subgroup([G.gen()^2])
+            sage: c = GaloisContext(object(), G, I, G.gen())
+            sage: r, h = c.frobenius_representative(3, I.one(), 2)
+            sage: r, h == I(G.gen()^2)
+            (1, True)
+            sage: c.frobenius()^r * G(h) == c.frobenius()^3
+            True
+            sage: c.frobenius_representative(4, I.one(), 2)[0]
+            2
+            sage: c.frobenius_representative(1, I.one(), 3)
+            Traceback (most recent call last):
+            ...
+            ValueError: d must be a positive multiple of f
+        """
+        r = _integer(r, 'Frobenius degree r')
+        d = _integer(d, 'quotient degree d')
+        G, I = self.group(), self.inertia_subgroup()
+        f = G.order() // I.order()
+        if r <= 0:
+            raise ValueError('r must be positive')
+        if d <= 0 or d % f:
+            raise ValueError('d must be a positive multiple of f')
+        if h not in I:
+            raise ValueError('h must belong to the inertia subgroup')
+        r_0 = 1 + (r-1) % d
+        h_0 = I(self.frobenius()**(r-r_0) * G(h))
+        return r_0, h_0
+
     def ramification_filtration(self):
         r"""Return the lower ramification groups with their fixed inclusion.
 

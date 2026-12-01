@@ -32,7 +32,9 @@ from geometry_fixtures import (
 from wd_representations_of_curves.local_fields import (
     FixedFieldResult, LocalFieldModel,
 )
-from wd_representations_of_curves.reduction import base_change_components
+from wd_representations_of_curves.reduction import (
+    base_change_components, reduction_degrees,
+)
 from wd_representations_of_curves.residue_fields import model_over_full_constants
 from wd_representations_of_curves.residual_factorization import _generators
 
@@ -40,6 +42,23 @@ from wd_representations_of_curves.residual_factorization import _generators
 # -----------------------------------------------------------------------------
 # Tests
 # -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize('hidden_constants', [False, True])
+def test_report_max_genus_zero_constant_degree(hidden_constants):
+    # Both reductions have genus zero, but their constant degrees differ.
+    # With hidden constants, y-x is a square root of 2 in the residue field.
+    name = 'report_max_hidden_x' if hidden_constants else 'report_max_conic_x'
+    X = FunctionField(QQ, name)
+    x = X.gen()
+    y = PolynomialRing(X, 'y').gen()
+    f = (y-x)**2-2-5*x if hidden_constants else y*y-x*x-2
+    F = X.extension(f, 'y')
+    v_K = QQ.valuation(5)
+    v = X.valuation(GaussValuation(X._ring, v_K)).extension(F)
+    C, = base_change_components([v], QQ, v_K)
+    assert reduction_degrees([C], []) == ([2 if hidden_constants else 1], [])
+    assert C.genus() == 0
 
 
 @pytest.mark.parametrize('name', FIXTURES)

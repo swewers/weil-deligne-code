@@ -598,10 +598,13 @@ def separating_family_of_valuations(source):
 
     ALGORITHM:
 
-    Transport keys from each initial and current augmentation chain to the
-    common field. Keep a key if it separates previously equal signatures;
-    stop when all signatures differ. Evaluate the limit valuations exactly,
-    refining them as necessary, rather than evaluating finite approximants.
+    Transport keys from the initial augmentation chains of all members to
+    the common field. Only if these do not separate the family, try keys
+    from the current chains. Keep a key if it separates previously equal
+    signatures; stop when all signatures differ. Evaluate the limit
+    valuations exactly, refining them as necessary, rather than evaluating
+    finite approximants. Trying all initial chains first avoids repeatedly
+    refining current keys when the initial keys already suffice.
 
     MATHEMATICAL JUSTIFICATION:
 
@@ -622,13 +625,27 @@ def separating_family_of_valuations(source):
         sage: v = X.valuation(GaussValuation(X._ring, QQ.valuation(5)))
         sage: separating_family_of_valuations([v])
         ((), ((),))
+
+    Three distinct residue roots give a separating family::
+
+        sage: from wd_representations_of_curves.valuation_extensions import (
+        ....:     function_field_valuation_extensions)
+        sage: R.<y> = X[]
+        sage: F = X.extension(y*(y-1)*(y-2)-5*x, 'y')
+        sage: source = function_field_valuation_extensions(v, F)
+        sage: family, signatures = separating_family_of_valuations(source)
+        sage: len(source), len(set(signatures))
+        (3, 3)
+        sage: signatures == tuple(tuple(w(h) for h in family) for w in source)
+        True
     """
     signatures = [() for v in source]
     family = []
     if len(source) > 1:
-        for v in source:
-            limit, maps = _limit_data(v)
-            for approx in (limit._initial_approximation, limit._approximation):
+        for attribute in ('_initial_approximation', '_approximation'):
+            for v in source:
+                limit, maps = _limit_data(v)
+                approx = getattr(limit, attribute)
                 for u in approx.augmentation_chain():
                     if u.is_gauss_valuation():
                         continue

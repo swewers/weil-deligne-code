@@ -202,6 +202,13 @@ and wild elliptic computations, finite-cover examples, and the genus-four
 superelliptic example from Section 5.1 of the article. They include independent
 checks and retain the verification status of the result.
 
+For progress and query timings, enable Python logging before computing:
+`logging.basicConfig(level=logging.INFO)` (after `import logging`).
+The weight-zero routine reuses traces in the finite quotient determined
+by the component and branch degrees over the resolving field. The expensive
+genus-14 example from Schwegele's report is in
+[`examples/schwegele.py`](examples/schwegele.py).
+
 Their computation functions accept an optional factorization `fallback`.
 See the [Oscar backend module](wd_representations_of_curves/backends/oscar.py)
 for examples of selecting Hecke and collecting diagnostics. Sage is tried
@@ -225,9 +232,16 @@ PYTHONPATH=. sage -t --optional=sage,magma wd_representations_of_curves examples
 PYTHONPATH=. sage -t --long --optional=sage,magma wd_representations_of_curves examples
 ```
 
-Ordinary pytest excludes the `slow` point-count regression. Magma tests skip
-when Magma is unavailable; `-rs` shows the reasons. With the Julia environment
-above configured (set `WD_OSCAR_JULIA` and `WD_OSCAR_PROJECT` if needed), run
+Ordinary pytest excludes all `slow` regressions, including the approximately
+45-minute genus-14 computation. Run that case explicitly with:
+
+```sh
+sage -python -m pytest -q -m slow tests/test_schwegele.py --log-cli-level=INFO
+```
+
+Magma tests skip when Magma is unavailable; `-rs` shows the reasons.
+With the Julia environment above configured (set `WD_OSCAR_JULIA` and
+`WD_OSCAR_PROJECT` if needed), run
 the Oscar pytest suite and explicitly enable Sage's optional `oscar` tag:
 
 ```sh

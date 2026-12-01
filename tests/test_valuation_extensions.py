@@ -21,6 +21,7 @@ Run from code/::
 """
 
 import shutil
+from types import SimpleNamespace
 
 import pytest
 from sage.all import FunctionField, GaussValuation, NumberField, PolynomialRing
@@ -33,12 +34,14 @@ from geometry_fixtures import (
     extension_fixture,
 )
 from wd_representations_of_curves.local_fields import LocalFieldModel, FixedFieldResult
+from wd_representations_of_curves import valuation_extensions
 from wd_representations_of_curves.residual_factorization import (
     MacLaneFactorization, _generators,
 )
 from wd_representations_of_curves.valuation_extensions import (
     extend_component_valuation, separating_family_of_valuations,
-    rational_residue_extension_degree,
+    rational_residue_extension_degree, function_field_valuation_extensions,
+    _limit_data,
 )
 
 
@@ -57,6 +60,54 @@ def test_public_separating_family_and_failure():
     assert separating_family_of_valuations(source[:1]) == ((), ((),))
     with pytest.raises(NotImplementedError, match='do not separate'):
         separating_family_of_valuations([source[0], source[0]])
+
+
+@pytest.mark.parametrize('reverse', [False, True])
+def test_report_max_repeated_identity_extension_stops_refining(reverse):
+    # Distinct coordinate names isolate Sage's persistent valuation objects.
+    X = FunctionField(QQ, 'report_max_reverse_x' if reverse else 'report_max_x')
+    y = PolynomialRing(X, 'y').gen()
+    F = X.extension(y*(y-1)*(y-2)-5*X.gen(), 'y')
+    v_K = QQ.valuation(5)
+    v = X.valuation(GaussValuation(X._ring, v_K))
+    source = function_field_valuation_extensions(v, F)
+    assert len(source) == 3
+    order = list(reversed(source)) if reverse else source
+    w, = extend_component_valuation(order[0], QQ, v_K)
+    family = w.restriction_certificate()['family']
+    assert len(set(tuple(v(h) for h in family) for v in source)) == 3
+    initial = tuple(_limit_data(v)[0]._approximation for v in source)
+    for v in order[1:]:
+        w, = extend_component_valuation(v, QQ, v_K)
+        assert w.ramification_index() == w.residue_degree() == 1
+        assert w.restriction(F) is v
+    # A structural regression, not a machine-dependent timing threshold:
+    # the initial keys already separate this fibre after the first call.
+    assert all(_limit_data(v)[0]._approximation is a
+               for v, a in zip(source, initial))
+
+
+def test_separating_family_falls_back_to_current_keys(monkeypatch):
+    source = valuation_fixture('split_trivial')['source']
+    calls = []
+
+    def limit_data_with_coarse_initial(v):
+        limit, maps = _limit_data(v)
+        current = limit._initial_approximation
+        gauss = current.augmentation_chain()[-1]
+        assert gauss.is_gauss_valuation()
+        calls.append(v)
+        return SimpleNamespace(_initial_approximation=gauss,
+                               _approximation=current), maps
+
+    # Hide the separating keys from the initial pass, retaining actual
+    # valuations, current keys, coordinate maps and exact evaluations.
+    monkeypatch.setattr(valuation_extensions, '_limit_data',
+                        limit_data_with_coarse_initial)
+    family, signatures = separating_family_of_valuations(source)
+    assert len(calls) > len(source)
+    assert len(set(signatures)) == len(source)
+    assert signatures == tuple(tuple(v(h) for h in family) for v in source)
 
 
 def test_public_rational_residue_degree():
